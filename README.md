@@ -18,7 +18,7 @@ The main menu has three topics:
 - **🏥 ВЛК** — the conclusion on fitness for military service under the
   Розклад хвороб. The user searches by disease (also with severity or stage,
   e.g. "астма середньої тяжкості", and everyday names like "щитовидка" or "ЧМТ")
-  or browses by group, then picks the article, point and unit.
+  or browses by group, then picks the article and point and gets the conclusion.
 - **🔄 СЗЧ** — how to return to service after unauthorised absence (самовільне
   залишення частини) or desertion. The bot asks about the criminal case (ЄРДР),
   whether it is the first SZCH, whether the user will find a unit themselves,
