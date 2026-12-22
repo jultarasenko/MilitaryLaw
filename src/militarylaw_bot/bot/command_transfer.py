@@ -15,6 +15,7 @@ from militarylaw_bot.bot.unified_keyboards import (
     transfer_position_level, transfer_unit_type, transfer_current_unit_duration,
     transfer_previous_transfer_gap, transfer_rear_destination, transfer_combat_goal,
     transfer_yes_no, transfer_yes_no_unknown, transfer_family_circumstance,
+    reply_final,
     result_actions,
 )
 from militarylaw_bot.bot.transfer_session import get_next_step
@@ -163,11 +164,7 @@ async def handle_transfer_generic(update: Update, context: ContextTypes.DEFAULT_
         session.step = "transfer_result"
         result_text = texts.build_transfer_graduate_restriction_result(session.answers)
         await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
-        await update.message.reply_text(
-            result_text,
-            reply_markup=result_actions(),
-            parse_mode="HTML",
-        )
+        await reply_final(update.message, result_text, result_actions())
         return "transfer_result"
 
     if next_step == "transfer_result":
@@ -193,11 +190,7 @@ async def handle_transfer_generic(update: Update, context: ContextTypes.DEFAULT_
             result_text = texts.build_transfer_result(session.answers)
 
         await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
-        await update.message.reply_text(
-            result_text,
-            reply_markup=result_actions(),
-            parse_mode="HTML",
-        )
+        await reply_final(update.message, result_text, result_actions())
         return "transfer_result"
 
     if next_step is None:

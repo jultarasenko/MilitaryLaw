@@ -2,11 +2,42 @@
 
 from __future__ import annotations
 
-from telegram import KeyboardButton, ReplyKeyboardMarkup
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
 # Shown in the message input field, so the user sees whether to tap or type
 PICK_BUTTON_PLACEHOLDER = "👇 Натисніть кнопку внизу"
 TYPE_NUMBER_PLACEHOLDER = "⌨️ Напишіть число"
+
+# Telegram chat for booking a consultation
+CONSULTATION_URL = "https://t.me/Tarasenko_d_pomichnik"
+CONSULTATION_BUTTON = "✍️ Записатися на індивідуальну консультацію"
+# Sent just before a final message: it brings this result's reply keyboard, since the
+# final message itself carries the inline consultation button (one message can't have both)
+RESULT_READY_NOTE = "✅ Готово! Результат — нижче 👇"
+
+
+def consultation_button() -> InlineKeyboardMarkup:
+    """Inline button under a final message that opens the consultation chat in Telegram."""
+    return InlineKeyboardMarkup([[InlineKeyboardButton(CONSULTATION_BUTTON, url=CONSULTATION_URL)]])
+
+
+async def reply_final(message: Message, text: str, nav_keyboard=None, **kwargs) -> None:
+    """Send a final message (ending with CLOSING_NOTE) with the consultation button.
+
+    nav_keyboard, if given, goes with a short note sent first, so the reply keyboard
+    is on screen while the final message keeps the inline button.
+    """
+    if nav_keyboard is not None:
+        await message.reply_text(RESULT_READY_NOTE, reply_markup=nav_keyboard)
+    await message.reply_text(
+        text, reply_markup=consultation_button(), parse_mode="HTML", **kwargs
+    )
 
 
 def build_grid_keyboard(

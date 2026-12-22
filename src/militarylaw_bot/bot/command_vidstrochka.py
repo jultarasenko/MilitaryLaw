@@ -20,6 +20,7 @@ from militarylaw_bot.bot.unified_keyboards import (
     vidstrochka_discharged_before_768,
     vidstrochka_registration_question,
     text_input_keyboard,
+    reply_final,
     result_actions,
     result_actions_with_contract,
 )
@@ -44,7 +45,8 @@ async def _send_deferral_result(update: Update, context: ContextTypes.DEFAULT_TY
     # Set after push_history so going back drops it
     session.answers["has_deferral"] = True
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
-    await update.message.reply_text(texts.with_closing_note(result_text), parse_mode="HTML")
+    # The registration question right after brings the reply keyboard
+    await reply_final(update.message, texts.with_closing_note(result_text))
     await update.message.reply_text(
         texts.REGISTRATION_QUESTION,
         reply_markup=vidstrochka_registration_question(),
@@ -436,10 +438,8 @@ async def handle_vidstrochka_discharged_before_768(update: Update, context: Cont
         session.push_history()
         session.step = "vidstrochka_result"
         await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
-        await update.message.reply_text(
-            texts.with_closing_note(texts.NO_DEFERRAL),
-            reply_markup=result_actions(),
-            parse_mode="HTML",
+        await reply_final(
+            update.message, texts.with_closing_note(texts.NO_DEFERRAL), result_actions()
         )
         return "vidstrochka_result"
 

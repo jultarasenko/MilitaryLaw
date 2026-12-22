@@ -18,7 +18,11 @@ from telegram.ext import ContextTypes
 from militarylaw_bot.bot import texts
 from militarylaw_bot.bot.global_session import CommandType, GlobalSession, get_session
 from militarylaw_bot.bot.handlers import track_stats
-from militarylaw_bot.bot.unified_keyboards import build_grid_keyboard
+from militarylaw_bot.bot.unified_keyboards import (
+    RESULT_READY_NOTE,
+    build_grid_keyboard,
+    consultation_button,
+)
 from militarylaw_bot.bot.utils import get_db_path, get_tables_dir
 from militarylaw_bot.domain.suitability import (
     ArticlePoint,
@@ -458,6 +462,11 @@ async def render_prydatnist_step(
     """Draw the screen for session.step (used for forward moves and back navigation)."""
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
     text, keyboard = _SCREENS[session.step](session.answers)
+    if session.step == "prydatnist_result":
+        # The final message carries the consultation button, so the reply keyboard
+        # comes with a short note first (one message can't have both)
+        await update.message.reply_text(RESULT_READY_NOTE, reply_markup=keyboard)
+        keyboard = consultation_button()
     await _reply(update, text, keyboard)
     return session.step
 
