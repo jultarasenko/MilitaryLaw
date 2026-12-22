@@ -17,6 +17,78 @@ from typing import Dict, List, Tuple, Optional
 DATA_DIR = Path(__file__).parent.parent / "data" / "suitability"
 DB_PATH = DATA_DIR / "military_medicine.db"
 
+# Order matters: the first keyword found in a point's text starts its conclusion
+CONCLUSION_KEYWORDS = ['Непридатні', 'Тимчасово', 'Придатні', 'Потребують']
+
+# Додаток 2 often ends a point's clarification with notes about the whole article.
+# From the paragraph that starts with a phrase below, the text goes to the article's
+# clarification ('article'), or to another point (a letter), up to the next point.
+REROUTE_FROM: Dict[str, List[Tuple[str, str]]] = {
+    '1': [('Слід розрізняти інфекційний початок', 'article')],
+    '4': [('Медичний огляд військовослужбовцям доцільно', 'article'),
+           ('За наявності цирозу печінки чи гепатоцелюлярної', 'article')],
+    '5': [('Голова, заступник голови, члени комісії', 'article')],
+    '8': [('Військовослужбовцям, які проходять військову службу за контрактом та не досягли', 'article')],
+    '10': [('Доброякісні новоутворення: поодинокі ліпоми', 'article')],
+    '13': [('При ожирінні іншого походження', 'article'),
+           ('З метою ранньої діагностики порушення вуглеводного', 'article')],
+    '15': [('Тимчасові психотичні розлади, делірій', 'article'),
+           ('Якщо в ході медичного огляду були виявлені ознаки розладів психіки', 'article')],
+    '17': [('У разі встановлення попереднього діагнозу «Дисоціативні', 'article')],
+    '18': [('Випадки установчої, навмисної поведінки', 'article')],
+    '20': [('Разом з цією статтею при визначенні наслідків нейроінфекції', 'article')],
+    '23': [('Симптоматичні полінейропатії до цієї статті не належать', 'article')],
+    '25': [('Військовослужбовцям після лікування з приводу гострої трахоми', 'article')],
+    '26': [('При стійких центральних та парацентральних скотомах', 'article'),
+           ('Громадяни, після оптико-реконструктивних операцій', 'article')],
+    '29': [('Якщо ністагм є однією з ознак', 'article')],
+    '35': [('Вирішуючи питання про придатність до служби на підводних човнах', 'article'),
+           ('Для визначення ступеня придатності має значення характер', 'article')],
+    '36': [('Слух є критично важливим', 'article'),
+           ('Приглухуватість з ураженням центральних відділів', 'article')],
+    '38': [('Особи, які перенесли неревматичні міокардити', 'article'),
+           ('При легеневій артеріальній гіпертензії (крім ідіопатичної)', 'article'),
+           ('Пролапс клапанів серця з регургітацією повинен', 'article')],
+    '39': [('Для діагнозу артеріальної гіпертензії в осіб старше 18 років', 'article')],
+    '40': [('Функціональні класи стабільної стенокардії визначаються', 'article')],
+    '41': [('Особи після перенесеного транзиторного ішемічного нападу', 'article')],
+    '42': [('Діагноз захворювань та наслідків пошкоджень судин', 'article')],
+    '45': [('Діагноз встановлюється у закладах охорони здоров', 'article')],
+    '47': [('Якщо бронхоспастичний синдром є ускладненням', 'article'),
+           ('Необхідно диференційовано підходити до хворих', 'article')],
+    '51': [('Призовники з указаними захворюваннями', 'article'),
+           ('В окремих випадках залежно від фактичної працездатності', 'article')],
+    '52': [('У разі випадіння прямої кишки, наявності кишкових', 'article')],
+    '53': [('За графами I-III Розкладу хвороб з виразковою хворобою', 'в'),
+           ('У фазі ремісії захворювання достовірною ознакою', 'article')],
+    '55': [('Невелика (у межах фізіологічного кільця) пупкова грижа', 'article')],
+    '58': [('Різновидність обмеженої склеродермії', 'article')],
+    '60': [('Хронічні форми реактивних артритів', 'article')],
+    '61': [('Остеомієлітичний процес вважається закінченим', 'article'),
+           ('При анкілозах великих суглобів у функціонально вигідному', 'article')],
+    '62': [('За наявності поздовжньої плоскостопості на кожній', 'article')],
+    '64': [('Ознаками клінічного прояву остеохондрозу', 'article'),
+           ('При дискектоміях з міжтіловим корпородезом на двох і більше рівнях - застосовувати', 'article')],
+    '66': [('Громадяни, які призиваються на військову службу (приймаються', 'article')],
+    '67': [('Стадія нефроптозу визначається', 'article')],
+    '68': [('Відсутність одного яєчка після видалення', 'article')],
+    '69': [('При злоякісних та доброякісних новоутвореннях', 'article')],
+    '74': [('Гіпоспадія білявінцевої борозни', 'article')],
+    '75': [('При наслідках інших травм (поранень), які включені до рубрики S00-S19', 'article')],
+    '76': [('Наслідками переломів вважаються сукупність змін', 'article')],
+    '77': [('За наявності сторонніх тіл, розташованих в корені легені', 'article'),
+           ('За наслідками поранень грудної клітки, поранень серця', 'article')],
+    '78': [('За наявності хибних суглобів пропонується оперативне', 'article')],
+    '79': [('При оцінці обсягу рухів у суглобах слід керуватися', 'article'),
+           ('Вибухова травма - це бойове', 'article')],
+    '83': [('Особи зі схильністю до станів з втратою свідомості', 'article')],
+    '85': [('Якщо є заїкання', 'article')],
+}
+
+# How Додаток 2 opens a point's clarification: "1) до пункту «а»", and also
+# "1) віднесений до пункту «а»" (ст. 57), "3) за пунктом «в»" (ст. 66), "3) пункт «в»" (ст. 70)
+POINT_REF = r'(?:віднесений\s+до\s+пункту|до\s+пункту|за\s+пунктом|пункт)'
+
 
 class MedicalDataParser:
     def __init__(self):
@@ -29,21 +101,20 @@ class MedicalDataParser:
         self.appendix3_health: List[Dict] = []
         self.military_units: Dict[int, str] = {}
 
-        # Table number mappings: [table_numbers] per article/point
+        # Table number mappings: [table_numbers] per article (None) or point.
+        # Tables are shown with the article, except 5 and 6 (ст. 38, пункт «а»)
         self.table_mappings = {
-            ('13', 'в'): [1],
-            ('13', 'г'): [2],
-            ('35', 'а'): [3],
+            ('13', None): [1, 2],
+            ('35', None): [3],
             ('36', None): [4],
             ('38', 'а'): [5, 6],
-            ('38', 'б'): [7, 8, 9],
-            ('38', 'в'): [10],
+            ('38', None): [7, 8, 9, 10],
             ('39', None): [11],
-            ('40', 'в'): [12],
+            ('40', None): [12],
             ('46', None): [13],
-            ('61', 'в'): [14],
-            ('62', 'в'): [15],
-            ('64', 'в'): [16],
+            ('61', None): [14],
+            ('62', None): [15],
+            ('64', None): [16],
             ('66', None): [17, 18, 19],
         }
 
@@ -113,7 +184,12 @@ class MedicalDataParser:
     def parse_appendix1(self, text_file: Path) -> None:
         """Parse Додаток 1 with better keyword extraction."""
         with open(text_file, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
+            # Skip standalone article-number lines (e.g. "3" before "Стаття 3")
+            # and group headings with Roman numerals (e.g. "ІІ. Новоутворення ...")
+            lines = [l for l in f.readlines()
+                     if not re.fullmatch(r'\d+(?:-[а-я])?', l.strip())
+                     and not re.match(r'[IVXІХ]+\.\s', l.strip())
+                     and l.strip() != '-']
 
         i = 0
         while i < len(lines):
@@ -139,7 +215,9 @@ class MedicalDataParser:
     def _parse_single_article(self, article_num: str, text: str) -> None:
         """Parse single article with better keyword handling."""
         # Extract included keywords
-        included_match = re.search(r'Включено:\s*(.*?)(?=\n[а-я]\)|$)', text, re.DOTALL)
+        # Only the "Включено:" paragraph: without points the description and the
+        # conclusion follow it after a blank line and must not end up in the title
+        included_match = re.search(r'Включено:\s*(.*?)(?=\n\s*\n|\n[а-я]\)|$)', text, re.DOTALL)
 
         if included_match:
             included_text = included_match.group(1).strip()
@@ -166,14 +244,14 @@ class MedicalDataParser:
             point_full_text = match.group(2)
 
             conclusion = ""
-            for keyword in ['Непридатні', 'Тимчасово', 'Придатні']:
+            for keyword in CONCLUSION_KEYWORDS:
                 if keyword in point_full_text:
-                    conc_match = re.search(rf'{keyword}[^\n]*(?:\n(?!Придатні|Непридатні|Тимчасово|[А-Я])[^\n]*)*', point_full_text)
+                    conc_match = re.search(rf'{keyword}[^\n]*(?:\n(?!Придатні|Непридатні|Тимчасово|Потребують|[А-Я])[^\n]*)*', point_full_text)
                     if conc_match:
                         conclusion = conc_match.group(0).strip()
                         break
 
-            description = re.sub(r'\n(Непридатні|Тимчасово|Придатні).*', '', point_full_text, flags=re.DOTALL).strip()
+            description = re.sub(r'\n(Непридатні|Тимчасово|Придатні|Потребують).*', '', point_full_text, flags=re.DOTALL).strip()
 
             points[point_letter] = {
                 'description': description,
@@ -184,9 +262,9 @@ class MedicalDataParser:
             conclusion = ""
             description = ""
 
-            for keyword in ['Непридатні', 'Тимчасово', 'Придатні']:
+            for keyword in CONCLUSION_KEYWORDS:
                 if keyword in text:
-                    conc_match = re.search(rf'{keyword}[^\n]*(?:\n(?!Придатні|Непридатні|Тимчасово|[А-Я])[^\n]*)*', text)
+                    conc_match = re.search(rf'{keyword}[^\n]*(?:\n(?!Придатні|Непридатні|Тимчасово|Потребують|[А-Я])[^\n]*)*', text)
                     if conc_match:
                         conclusion = conc_match.group(0).strip()
                         break
@@ -260,7 +338,7 @@ class MedicalDataParser:
         # Extract article-level clarifications ("3. Стаття 3: ..." or "2. Стаття 2")
         # Join lines back for regex-based extraction
         text = ''.join(lines)
-        article_pattern = r'(\d+)\.\s+Стаття\s+(\d+(?:-[а-я])?)\s*:?\s*(.*?)(?=\n[IVXХі]+\.|\d+\.\s+Стаття|\d+\)\s+до\s+пункту|$)'
+        article_pattern = r'(\d+)\.\s+Стаття\s+(\d+(?:-[а-я])?)\s*:?\s*(.*?)(?=\n[IVXХі]+\.|\d+\.\s+Стаття|\d+\)\s+' + POINT_REF + r'|$)'
 
         for match in re.finditer(article_pattern, text, re.DOTALL):
             article_num = match.group(2)
@@ -276,6 +354,7 @@ class MedicalDataParser:
         # Extract point-level clarifications - line-by-line approach
         lines = text.split('\n')
         current_article = None
+        point_blocks: Dict[str, List[Tuple[str, str]]] = {}
 
         for i, line in enumerate(lines):
             # Track current article
@@ -284,7 +363,7 @@ class MedicalDataParser:
                 current_article = article_match.group(2)
 
             # Look for point marker
-            point_match = re.match(r'(\d+\))\s+до\s+пункту\s+[«»""]?([а-я])[«»""]?\s*:?\s*(.*?)$', line)
+            point_match = re.match(r'(\d+\))\s+' + POINT_REF + r'\s+[«»""]?([а-я])[«»""]?\s*:?\s*(.*?)$', line)
             if point_match and current_article:
                 point_letter = point_match.group(2)
 
@@ -300,22 +379,87 @@ class MedicalDataParser:
                 for j in range(i + 1, len(lines)):
                     next_line = lines[j]
 
-                    # Stop at next point or article
-                    if re.match(r'\d+\)\s+до\s+пункту', next_line) or re.match(r'\d+\.\s+Стаття', next_line):
+                    # Stop at next point, article or group heading
+                    if (re.match(r'\d+\)\s+' + POINT_REF, next_line)
+                            or re.match(r'\d+\.\s+Стаття', next_line)
+                            or re.match(r'[IVXХІі]+\.\s', next_line)):
                         break
 
                     details_lines.append(next_line)
 
                 details_text = '\n'.join(details_lines).strip()
-                details_text = self._clean_details(details_text)
+                point_blocks.setdefault(current_article, []).append((point_letter, details_text))
 
-                if details_text:
-                    key = f"{current_article}#{point_letter}"
-                    self.appendix2_points[key] = {
-                        'article_number': current_article,
-                        'point_letter': point_letter,
-                        'details': details_text
-                    }
+        for article_num, blocks in point_blocks.items():
+            self._store_point_blocks(article_num, blocks)
+
+    def _store_point_blocks(self, article_num: str, blocks: List[Tuple[str, str]]) -> None:
+        """Store point clarifications of one article.
+
+        Some articles (12, 22) list points а, б, в several times, one series per
+        condition, with general paragraphs between the series. There the texts of
+        one point are joined, and paragraphs that start with a capital letter after
+        a point's own text are general notes, so they go to the article's details.
+        """
+        letters = [letter for letter, _ in blocks]
+        repeated = len(letters) != len(set(letters))
+
+        merged: Dict[str, List[str]] = {}
+        general: List[str] = []
+        reroute = REROUTE_FROM.get(article_num, [])
+        found = set()
+        if reroute:
+            # Split blocks at the paragraphs listed in REROUTE_FROM
+            rerouted: List[Tuple[str, str]] = []
+            for letter, text in blocks:
+                target, current = letter, []
+                for para in re.split(r'\n\s*\n', text):
+                    hit = next(((prefix, t) for prefix, t in reroute if para.strip().startswith(prefix)), None)
+                    if hit:
+                        found.add(hit[0])
+                        hit = hit[1]
+                        rerouted.append((target, '\n\n'.join(current)))
+                        target, current = hit, []
+                    current.append(para)
+                rerouted.append((target, '\n\n'.join(current)))
+            for target, text in rerouted:
+                if target == 'article':
+                    general.extend(p.strip() for p in re.split(r'\n\s*\n', text) if p.strip())
+                elif text.strip():
+                    cleaned = self._clean_details(text)
+                    if cleaned:
+                        merged.setdefault(target, []).append(cleaned)
+            missing = {prefix for prefix, _ in reroute} - found
+            if missing:
+                print(f"  ! Додаток 2, ст. {article_num}: REROUTE_FROM phrase not found ({missing})")
+            blocks = []
+
+        for letter, text in blocks:
+            if repeated:
+                paragraphs = [p.strip() for p in re.split(r'\n\s*\n', text) if p.strip()]
+                split_at = next(
+                    (i for i, para in enumerate(paragraphs) if i > 0 and re.match(r'[А-ЯІЇЄҐ]', para)),
+                    len(paragraphs),
+                )
+                text = '\n\n'.join(paragraphs[:split_at])
+                general.extend(paragraphs[split_at:])
+            text = self._clean_details(text)
+            if text:
+                merged.setdefault(letter, []).append(text)
+
+        for letter, texts in merged.items():
+            self.appendix2_points[f"{article_num}#{letter}"] = {
+                'article_number': article_num,
+                'point_letter': letter,
+                'details': '\n\n'.join(texts)
+            }
+
+        if general:
+            existing = self.appendix2_articles.get(article_num, {}).get('details', '')
+            self.appendix2_articles[article_num] = {
+                'article_number': article_num,
+                'details': '\n\n'.join([existing] + general if existing else general)
+            }
 
     def _clean_details(self, text: str) -> str:
         """Clean details text."""
@@ -323,7 +467,7 @@ class MedicalDataParser:
         text = re.sub(r'^до\s+пункту\s+[«»""]?[а-я][«»""]?\s*(?::\s*)?належать\s*:?\s*', '', text, flags=re.IGNORECASE)
 
         # Remove leading "належать" from start of line (for cases like "2) до пункту б належать текст")
-        text = re.sub(r'^належать\s+', '', text, flags=re.IGNORECASE)
+        text = re.sub(r'^належ(?:ать|ить)\s+', '', text, flags=re.IGNORECASE)
 
         # Remove trailing "належать:" markers (for cases without colon after pункту)
         text = re.sub(r'належать:\s*\n+', '', text, flags=re.IGNORECASE)
@@ -453,6 +597,12 @@ class MedicalDataParser:
 
             article_num = match.group(1)
             point_letter = match.group(2) if match.group(2) else None
+
+            # Drop rows for articles/points that no longer exist in додаток1
+            article = self.articles.get(article_num)
+            if article is None or (point_letter or '') not in article['points']:
+                print(f"  ! Додаток 3: skipped {article_point} (no such article/point in додаток1)")
+                continue
 
             for col_idx in range(3, min(14, len(row))):
                 requirement = row[col_idx].strip() if col_idx < len(row) else ""
