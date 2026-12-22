@@ -171,15 +171,6 @@ def result_actions_with_contract() -> ReplyKeyboardMarkup:
     return build_grid_keyboard(["📋 Обрати контракт"], per_row=1)
 
 
-# Szch keyboards
-def szch_first_time() -> ReplyKeyboardMarkup:
-    return build_options_keyboard(["Так, вперше", "Ні, не вперше"])
-
-
-def szch_self_placement() -> ReplyKeyboardMarkup:
-    return build_options_keyboard(["Так", "Ні"])
-
-
 # Transfer keyboards
 def transfer_formation() -> ReplyKeyboardMarkup:
     return build_options_keyboard(["ЗСУ", "НГУ", "ДПСУ", "ДССТ"])

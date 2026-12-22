@@ -42,9 +42,7 @@ from militarylaw_bot.bot.command_vidstrochka import (
     handle_vidstrochka_result,
 )
 from militarylaw_bot.bot.command_szch import (
-    handle_szch_first_time,
-    handle_szch_result,
-    handle_szch_self_placement,
+    handle_szch_answer,
     render_szch_step,
     start_szch,
 )
@@ -538,32 +536,14 @@ async def _vidstrochka_result_wrapper(
     return await handle_vidstrochka_result(update, context)
 
 
-# SZCH wrappers
-async def _szch_first_time_wrapper(
+# SZCH wrapper (all SZCH states)
+async def _szch_wrapper(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> str:
     nav = await _check_navigation_and_dispatch(update, context)
     if nav is not None:
         return nav
-    return await handle_szch_first_time(update, context)
-
-
-async def _szch_self_placement_wrapper(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> str:
-    nav = await _check_navigation_and_dispatch(update, context)
-    if nav is not None:
-        return nav
-    return await handle_szch_self_placement(update, context)
-
-
-async def _szch_result_wrapper(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> str:
-    nav = await _check_navigation_and_dispatch(update, context)
-    if nav is not None:
-        return nav
-    return await handle_szch_result(update, context)
+    return await handle_szch_answer(update, context)
 
 
 async def _prydatnist_wrapper(
@@ -675,9 +655,12 @@ def build_unified_conversation() -> ConversationHandler:
             "vidstrochka_service_before_2022": [MessageHandler(_TEXT_INPUT, _vidstrochka_service_before_2022_wrapper)],
             "vidstrochka_result": [MessageHandler(_TEXT_INPUT, _vidstrochka_result_wrapper)],
             # SZCH states (integrated in single tree)
-            "szch_first_time": [MessageHandler(_TEXT_INPUT, _szch_first_time_wrapper)],
-            "szch_self_placement": [MessageHandler(_TEXT_INPUT, _szch_self_placement_wrapper)],
-            "szch_result": [MessageHandler(_TEXT_INPUT, _szch_result_wrapper)],
+            "szch_first_time": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
+            "szch_erdr": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
+            "szch_self_placement": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
+            "szch_formation": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
+            "szch_date": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
+            "szch_result": [MessageHandler(_TEXT_INPUT, _szch_wrapper)],
             # Transfer states (integrated in single tree)
             "transfer_formation": [MessageHandler(_TEXT_INPUT, _transfer_wrapper)],
             "transfer_service_type": [MessageHandler(_TEXT_INPUT, _transfer_wrapper)],
