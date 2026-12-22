@@ -1,79 +1,115 @@
 # MilitaryLaw Bot
 
-A Telegram bot that walks a user through a legal decision tree to estimate
-how long a deferral (відстрочка) they're entitled to after their military
-service contract ends, based on Ukrainian law. The legal logic was provided
-by advokat Daria Tarasenko; this repository implements it as an interactive,
-stateful bot.
+A Telegram bot ([@VijskovePravoBot](https://t.me/VijskovePravoBot)) that helps
+Ukrainian servicemembers, veterans and their families work through questions of
+military law. The user answers questions with buttons and gets a result based on
+Ukrainian law. The legal logic was provided by advokaty Daria Tarasenko and
+Nazar Oleksiuk; this repository implements it as an interactive bot.
+
+## What the bot does
+
+The main menu has three topics:
+
+- **📋 Відстрочка** — whether the user is entitled to a deferral from
+  mobilisation after their contract ends, and for how long. The bot takes into
+  account the contract (Постанова КМУ №768, №1538 or general grounds), its term,
+  the age at signing, length of service and combat participation. After a
+  positive result it explains how to register the deferral.
+- **🏥 ВЛК** — the conclusion on fitness for military service under the
+  Розклад хвороб. The user searches by disease (also with severity or stage,
+  e.g. "астма середньої тяжкості", and everyday names like "щитовидка" or "ЧМТ")
+  or browses by group, then picks the article and point and gets the conclusion.
+- **🔄 СЗЧ** — how to return to service after unauthorised absence (самовільне
+  залишення частини) or desertion. The bot asks about the criminal case (ЄРДР),
+  whether it is the first SZCH, whether the user will find a unit themselves,
+  the formation (ЗСУ, НГУ, ДПСУ) and the date of SZCH, then gives a numbered
+  plan that shows only the texts for these answers.
+
+Every final result has a button for booking an individual consultation.
+Admins can see usage statistics with `/stats`.
 
 ## Tech stack
 
-- **Python 3.13**, fully type-hinted
-- [`python-telegram-bot`](https://github.com/python-telegram-bot/python-telegram-bot) (async, `ConversationHandler`-based dialogue)
-- **pytest** for unit tests of the legal logic
-- **ruff** for linting and formatting
-- **Docker** / **docker-compose** for deployment, with a named volume for persistent conversation state
+- **Python 3.12+**, type-hinted
+- [`python-telegram-bot`](https://github.com/python-telegram-bot/python-telegram-bot)
+  21 (async), one `ConversationHandler` tree with reply keyboards
+- **SQLite** for the ВЛК data and for usage statistics
+- **pytest** for unit tests, **ruff** for linting
+- **Docker** / **docker-compose** for deployment, GitHub Actions for tests and deploy
 
 ## Architecture
 
-The code is split into two layers with a one-way dependency: `bot` depends
-on `domain`, never the other way around. This keeps the legal rules
-testable without mocking Telegram, and keeps the conversation flow free of
-business-rule details.
-
 ```
 src/militarylaw_bot/
-├── domain/              # Framework-free business logic
-│   ├── deferral.py      #   decision-tree rules: which terms apply and how they're computed
-│   ├── quantities.py    #   parsing & validating user-supplied unit counts
-│   └── formatting.py    #   renders a result as user-facing text
-├── bot/                 # Telegram adapter layer
-│   ├── app.py           #   builds and runs the Application
-│   ├── conversation.py  #   wires states to handlers (ConversationHandler)
-│   ├── handlers.py      #   one async function per conversation step
-│   ├── states.py        #   conversation state enum
-│   ├── session.py       #   typed wrapper around per-chat user_data
-│   ├── keyboards.py     #   inline keyboard builders
-│   ├── callback_data.py #   button callback-data constants
-│   └── texts.py         #   all user-facing Ukrainian copy
-└── config.py            # environment-driven settings
+├── config.py                # settings from environment variables
+├── domain/                  # business logic, no Telegram imports
+│   ├── deferral.py          #   Відстрочка: which terms apply and how they're computed
+│   ├── quantities.py        #   parsing and validating unit counts entered by the user
+│   ├── formatting.py        #   renders a deferral result as text
+│   └── suitability.py       #   ВЛК: search and reads from military_medicine.db
+├── bot/                     # Telegram layer
+│   ├── app.py               #   builds and runs the Application (polling or webhook)
+│   ├── commands.py          #   registers the handlers
+│   ├── unified_conversation.py  # the single conversation tree: menu, states, back navigation
+│   ├── global_session.py    #   per-chat session: current command, step, answers, history
+│   ├── unified_keyboards.py #   reply keyboards and the consultation button
+│   ├── command_vidstrochka.py   # Відстрочка flow
+│   ├── command_prydatnist.py    # ВЛК flow
+│   ├── command_szch.py      #   СЗЧ flow: question order and which steps each answer leads to
+│   ├── command_stats.py     #   /stats for admins
+│   ├── handlers.py, middleware.py  # statistics tracking
+│   ├── utils.py             #   data file paths
+│   └── texts.py             #   all user-facing Ukrainian copy
+└── db/
+    ├── statistics.py        # usage statistics in SQLite
+    └── migrate_users_json.py  # one-off: moves users from the old users.json
 ```
 
-**Why this split:** the decision tree (which deferral components apply, and
-how their durations are computed) is the part of this project that is
-legally load-bearing and most likely to need a careful review or update.
-Isolating it in `domain/`, with no `telegram` import anywhere in that
-package, means:
+`bot` depends on `domain`, never the other way around. The legal rules can be
+tested without Telegram, and a change in the law touches the rules or the texts,
+not the conversation machinery.
 
-- it can be unit tested directly (see `tests/`) without spinning up a bot
-  or mocking Telegram's API,
-- a future change to the rules (e.g. a new government resolution) touches
-  one module, not the conversation flow,
-- the conversation flow (`bot/`) stays a thin adapter: each handler reads
-  the user's choice, asks `domain` what happens next, and renders the
-  result.
+## Data
 
-## Decision tree
+```
+data/
+├── suitability/
+│   ├── додаток1.txt, додаток2.txt, додаток3.csv   # source texts of the Положення про ВЛЕ
+│   ├── military_medicine.db                       # built from them, read by the bot
+│   └── tables/                                    # images of tables shown with some points
+├── statistics.db        # usage statistics (not in git)
+└── bot_state.pickle     # conversation state, survives restarts (not in git)
+```
 
-The bot encodes this flow (see `domain/deferral.py` for the implementation):
+To update the ВЛК data, edit the Додатки and rebuild the database:
 
-1. Does the user have a contract in effect as of 24.02.2022? If not, contract-end
-   discharge isn't available under this flow.
-2. Which contract governs their service — Постанова КМУ №768, №1538, or a
-   general-grounds contract signed after 24.02.2022?
-3. Depending on the answer, the bot asks follow-up questions (contract term,
-   age at signing, discharge timing) and, where the legal formula requires
-   it, asks for unit counts rather than exact dates: how many 30-day
-   combat-participation periods, how many full years of service since
-   24.02.2022, and/or how many full years of continuous service before it.
-4. The final deferral term is a sum of components — some fixed, some
-   computed as months-per-combat-period, or months-per-year of service
-   (since or before 24.02.2022).
+```bash
+python scripts/parse_medical_data.py
+```
+
+Statistics store user IDs only as HMAC-SHA256 hashes and never record answers.
+Logs contain no chat IDs or message texts.
+
+## Configuration
+
+Copy `.env.example` to `.env` and fill it in:
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | yes | Token from @BotFather |
+| `ADMIN_CHAT_IDS` | yes | Comma-separated chat IDs allowed to use `/stats` |
+| `STATS_SECRET_KEY` | yes | Key for hashing user IDs; changing it resets user counts |
+| `WEBHOOK_URL` | no | Leave empty for polling (local development) |
+| `WEBHOOK_SECRET` | with `WEBHOOK_URL` | Secret token for the webhook |
+| `WEBHOOK_PORT`, `WEBHOOK_PATH` | no | Default `8443` and `/militarylaw/webhook` |
+| `PERSISTENCE_PATH` | no | Default `/app/data/bot_state.pickle` |
+
+Generate secrets with `python3 -c "import secrets; print(secrets.token_hex(32))"`.
 
 ## Running locally
 
 ```bash
-cp .env.example .env        # fill in TELEGRAM_BOT_TOKEN
+cp .env.example .env
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 militarylaw-bot
@@ -85,13 +121,35 @@ militarylaw-bot
 docker compose up -d --build
 ```
 
-Conversation state is persisted to a Docker volume (`bot-data`), so
-in-progress conversations survive a container restart.
+`./data` is mounted into the container, so the databases and conversation state
+survive a restart.
+
+Don't use `rebuild.sh` on a machine that runs other Docker projects: it runs
+`docker system prune -af --volumes`, which deletes the images and volumes of
+every project, not only this one.
+
+## Deploy
+
+Pushing to `main` runs the **Tests** workflow; when it passes, the **Deploy**
+workflow deploys the bot to the server. Pull requests to `main` run the tests too.
 
 ## Tests
 
 ```bash
-pytest          # unit tests for domain/quantities.py and domain/deferral.py
+pytest          # all tests
 ruff check .    # lint
-ruff format .   # format
 ```
+
+- `test_deferral.py`, `test_quantities.py`, `test_conversation_flow.py` — the Відстрочка rules.
+- `test_suitability_search.py` — ВЛК search and data, against the real `military_medicine.db`:
+  diseases named only in Додаток 2, severity and stage, synonyms, false matches, and that
+  every article is in a group, sorted by number and has points with a conclusion.
+- `test_prydatnist_screens.py` — every ВЛК screen (all articles, points and results, and
+  screens opened from a search) is valid Telegram HTML once split into messages.
+- `test_szch_flow.py` — runs every path of the СЗЧ questions through the real handlers with a
+  fake Telegram: valid messages, step numbering, the plan header, the "why the bot asks"
+  lead-in, and that only the texts for the user's formation and date are shown.
+- `tg_html.py` — the check that a message would be accepted by Telegram (supported tags,
+  balanced, escaped, under 4096 characters).
+
+Back navigation has no automated tests yet.
