@@ -11,7 +11,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# "transfer" is left out while Переведення is hidden from the menu
 TRACKED_COMMANDS = ("vidstrochka", "szch", "prydatnist")
 
 

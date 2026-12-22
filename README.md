@@ -25,9 +25,6 @@ The main menu has three topics:
   the formation (ЗСУ, НГУ, ДПСУ) and the date of SZCH, then gives a numbered
   plan that shows only the texts for these answers.
 
-**↔️ Переведення** (transfer to another unit) is implemented but hidden from the
-menu for now.
-
 Every final result has a button for booking an individual consultation.
 Admins can see usage statistics with `/stats`.
 
@@ -59,8 +56,6 @@ src/militarylaw_bot/
 │   ├── command_vidstrochka.py   # Відстрочка flow
 │   ├── command_prydatnist.py    # ВЛК flow
 │   ├── command_szch.py      #   СЗЧ flow: question order and which steps each answer leads to
-│   ├── command_transfer.py  #   Переведення flow (hidden from the menu)
-│   ├── transfer_session.py  #   Переведення question order
 │   ├── command_stats.py     #   /stats for admins
 │   ├── handlers.py, middleware.py  # statistics tracking
 │   ├── utils.py             #   data file paths
@@ -157,4 +152,4 @@ ruff check .    # lint
 - `tg_html.py` — the check that a message would be accepted by Telegram (supported tags,
   balanced, escaped, under 4096 characters).
 
-The Переведення flow and back navigation have no automated tests yet.
+Back navigation has no automated tests yet.
