@@ -141,8 +141,20 @@ workflow deploys the bot to the server. Pull requests to `main` run the tests to
 ## Tests
 
 ```bash
-pytest          # unit tests for the Відстрочка rules (domain/deferral.py, domain/quantities.py)
+pytest          # all tests
 ruff check .    # lint
 ```
 
-The ВЛК, СЗЧ and Переведення flows have no automated tests yet.
+- `test_deferral.py`, `test_quantities.py`, `test_conversation_flow.py` — the Відстрочка rules.
+- `test_suitability_search.py` — ВЛК search and data, against the real `military_medicine.db`:
+  diseases named only in Додаток 2, severity and stage, synonyms, false matches, and that
+  every article is in a group, sorted by number and has points with a conclusion.
+- `test_prydatnist_screens.py` — every ВЛК screen (all articles, points and results, and
+  screens opened from a search) is valid Telegram HTML once split into messages.
+- `test_szch_flow.py` — runs every path of the СЗЧ questions through the real handlers with a
+  fake Telegram: valid messages, step numbering, the plan header, the "why the bot asks"
+  lead-in, and that only the texts for the user's formation and date are shown.
+- `tg_html.py` — the check that a message would be accepted by Telegram (supported tags,
+  balanced, escaped, under 4096 characters).
+
+The Переведення flow and back navigation have no automated tests yet.
