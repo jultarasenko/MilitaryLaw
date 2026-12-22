@@ -320,7 +320,7 @@ class SuitabilityDB:
             SELECT article_number, included_keywords, group_number
             FROM articles
             WHERE LOWER(included_keywords) LIKE LOWER(?)
-            ORDER BY article_number
+            ORDER BY CAST(article_number AS INTEGER), article_number
         """, (f"%{keyword}%",))
 
         articles = [
@@ -519,7 +519,7 @@ class SuitabilityDB:
             SELECT article_number, included_keywords, group_number
             FROM articles
             WHERE group_number = ?
-            ORDER BY article_number
+            ORDER BY CAST(article_number AS INTEGER), article_number
         """, (group_number,))
 
         articles = [

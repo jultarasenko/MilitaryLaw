@@ -11,7 +11,7 @@ import logging
 import re
 from pathlib import Path
 
-from telegram import InputMediaPhoto, ReplyKeyboardMarkup, Update
+from telegram import InputMediaPhoto, LinkPreviewOptions, ReplyKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes
 
@@ -243,7 +243,11 @@ async def _reply(update: Update, text: str, keyboard) -> None:
     for i, chunk in enumerate(chunks):
         is_last = i == len(chunks) - 1
         await update.message.reply_text(
-            chunk, parse_mode=ParseMode.HTML, reply_markup=keyboard if is_last else None
+            chunk,
+            parse_mode=ParseMode.HTML,
+            reply_markup=keyboard if is_last else None,
+            # The result links to the law: no big site preview under the message
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
 
 
@@ -359,6 +363,11 @@ def _screen_article(answers: dict) -> tuple[str, ReplyKeyboardMarkup]:
         synonyms = _synonyms_line(keyword, [number])
         if synonyms:
             text += synonyms + "\n\n"
+    if not points:
+        # No points: show the description under the title; the conclusion waits for the result screen
+        point = _find_point(number, None)
+        if point and point.description:
+            text += f"{_hl(point.description, keyword)}\n\n"
     if appendix2 and appendix2.details:
         text += f"<b>Пояснення:</b>\n{_hl(appendix2.details, keyword)}\n\n"
     if points:
