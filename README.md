@@ -28,7 +28,7 @@ The main menu has three topics:
 Every final result has a button for booking an individual consultation.
 `/vidstrochka` and `/prydatnist` open a topic directly; admins can see usage
 statistics with `/stats`. If the bot restarts in the middle of a topic, the user
-carries on from the same question.
+carries on from the same question, unless they have been away for more than 24 hours.
 
 ## Tech stack
 
@@ -83,6 +83,11 @@ data/
 ├── bot_state.pickle     # conversation state, survives restarts (not in git)
 └── users_json_migrated  # written once the previous version's users are imported (not in git)
 ```
+
+Answers can be about health or a criminal case, so `bot_state.pickle` is readable only by
+its owner, and the answers of a user who has been away for 24 hours are deleted from it
+(the bot checks every hour). When the user writes again, the bot says so and shows the menu.
+Leave this file out of server backups.
 
 If `bot_state.pickle` can't be read (for example, it was written by an older
 version), the bot moves it aside as `bot_state.pickle.unreadable-<time>` and
@@ -165,7 +170,7 @@ ruff check .    # lint
   lead-in, and that only the texts for the user's formation and date are shown.
 - `test_bot_app.py` — the whole bot (`build_application`) with a fake Telegram: back
   navigation, `/vidstrochka`, edited messages, inline buttons from old versions, number
-  input, a restart in the middle of a topic, an unreadable state file, failing statistics
+  input, a restart in the middle of a topic, deleting the answers of inactive users, an unreadable state file, failing statistics
   writes, the import of the previous version's users, and the Docker files.
 - `tg_html.py` — the check that a message would be accepted by Telegram (supported tags,
   balanced, escaped, under 4096 characters).

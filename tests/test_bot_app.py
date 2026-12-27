@@ -23,8 +23,9 @@ from telegram import InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
 from telegram.error import BadRequest
 from telegram.ext import ExtBot
 
-from militarylaw_bot.bot import handlers, texts
+from militarylaw_bot.bot import global_session, handlers, texts
 from militarylaw_bot.bot.app import build_application
+from militarylaw_bot.bot.command_prydatnist import KEYWORD_BUTTON
 from militarylaw_bot.bot.global_session import bind_chat_data
 from militarylaw_bot.bot.unified_keyboards import RESULT_READY_NOTE, VIDSTROCHKA_BUTTON
 from militarylaw_bot.config import Settings
@@ -376,6 +377,96 @@ def test_conversation_continues_after_a_restart(folder):
 
     talk(folder, before_restart)
     talk(folder, after_restart)
+
+
+# --- Inactive users ---
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Lets a test move time forward: clock["hours"] += 25."""
+    offset = {"hours": 0}
+    monkeypatch.setattr(global_session, "_now", lambda: time.time() + offset["hours"] * 3600)
+    return offset
+
+
+@pytest.mark.parametrize("answer", ["Так, на певний строк", "← Назад", "щось"])
+def test_user_is_told_to_start_over_after_a_day_away(folder, clock, answer):
+    async def scenario(chat):
+        await chat.send("/start", VIDSTROCHKA_BUTTON, "Ні, після 24.02.2022 р.")
+        clock["hours"] += 25
+        assert await chat.send(answer) == [texts.SESSION_EXPIRED]
+        # Told once, and the menu works
+        assert await chat.send(VIDSTROCHKA_BUTTON) == [texts.ASK_GATE_2022]
+
+    talk(folder, scenario)
+
+
+def test_day_is_counted_from_the_last_answer(folder, clock):
+    async def scenario(chat):
+        await chat.send("/start", VIDSTROCHKA_BUTTON)
+        clock["hours"] += 20
+        assert await chat.send("Ні, після 24.02.2022 р.") == [texts.ASK_CONTRACT_STATUS]
+        clock["hours"] += 20
+        assert await chat.send("Так, на певний строк") == [texts.ASK_CONTRACT_EXTENSION]
+
+    talk(folder, scenario)
+
+
+def test_no_notice_without_unfinished_answers_or_for_commands(folder, clock):
+    async def scenario(chat):
+        await chat.send("/start")
+        clock["hours"] += 25
+        assert await chat.send(VIDSTROCHKA_BUTTON) == [texts.ASK_GATE_2022]
+        clock["hours"] += 25
+        assert await chat.send("/start") == [texts.WELCOME]
+        assert await chat.send(VIDSTROCHKA_BUTTON) == [texts.ASK_GATE_2022]
+        clock["hours"] += 25
+        _assert_menu_shown(await chat.tap_inline("go_back"))
+
+    talk(folder, scenario)
+
+
+def test_inactive_answers_are_deleted_from_the_state_file(folder, clock):
+    state = folder / "bot_state.pickle"
+    query = "астма".encode()
+
+    async def ask(chat):
+        await chat.send("/prydatnist", KEYWORD_BUTTON, "астма")
+
+    async def clean_up(chat):
+        await chat.app.post_init(chat.app)
+        await asyncio.sleep(0)
+        await chat.app.post_stop(chat.app)
+
+    async def come_back(chat):
+        assert await chat.send("← Назад") == [texts.SESSION_EXPIRED]
+
+    talk(folder, ask)
+    assert query in state.read_bytes()
+    clock["hours"] += 23
+    talk(folder, clean_up)
+    assert query in state.read_bytes()
+    clock["hours"] += 2
+    talk(folder, clean_up)
+    saved = state.read_bytes()
+    assert query not in saved
+    assert b"prydatnist" not in saved
+    # The notice still comes, also after another restart
+    talk(folder, come_back)
+
+
+def test_only_the_owner_can_read_the_state_file(folder):
+    state = folder / "bot_state.pickle"
+
+    async def scenario(chat):
+        await chat.send("/start")
+
+    talk(folder, scenario)
+    assert state.stat().st_mode & 0o777 == 0o600
+    state.chmod(0o644)
+    talk(folder, scenario)
+    assert state.stat().st_mode & 0o777 == 0o600
 
 
 class _OldSession:

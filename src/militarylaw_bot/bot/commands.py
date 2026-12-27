@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from telegram.ext import Application, CommandHandler, filters
+from telegram.ext import Application, CommandHandler, ConversationHandler, filters
 
 from militarylaw_bot.bot.command_stats import handle_stats
 from militarylaw_bot.bot.unified_conversation import build_unified_conversation
@@ -12,13 +12,14 @@ from militarylaw_bot.bot.unified_conversation import build_unified_conversation
 logger = logging.getLogger(__name__)
 
 
-def register_commands(application: Application) -> None:
-    """Register all bot commands and handlers."""
+def register_commands(application: Application) -> ConversationHandler:
+    """Register all bot commands and handlers; return the conversation."""
     logger.info("Registering bot commands...")
 
     # Unified conversation (all topics, menu, /start, /vidstrochka, /prydatnist,
     # inline buttons from earlier versions)
-    application.add_handler(build_unified_conversation())
+    conversation = build_unified_conversation()
+    application.add_handler(conversation)
     logger.info("✅ Unified conversation")
 
     # Commands
@@ -28,3 +29,4 @@ def register_commands(application: Application) -> None:
     logger.info("✅ Commands registered")
 
     logger.info("✅ All handlers registered")
+    return conversation

@@ -23,6 +23,13 @@ INVALID_NUMBER = (
 )
 # Pop-up for inline buttons from earlier versions of the bot (Telegram allows 200 characters)
 OUTDATED_BUTTON = "Бот оновлено. Оберіть тему в новому меню 👇"
+# For a user who comes back after their answers were deleted (SESSION_TTL_SECONDS)
+SESSION_EXPIRED = (
+    "⏳ <b>Ви не користувалися ботом понад 24 години.</b>\n\n"
+    "Щоб захистити ваші дані, ми видалили попередні відповіді, тому варто почати заново.\n\n"
+    "👇 <b>Оберіть тему кнопкою внизу екрана.</b>\n"
+    f"{BUTTONS_HINT}"
+)
 SOMETHING_WENT_WRONG = (
     "⚠️ <b>Щось пішло не так.</b>\n\n"
     "👇 Натисніть «← Назад», щоб повторити попередній крок, або «↑ Меню», щоб почати спочатку."

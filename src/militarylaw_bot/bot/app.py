@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
 from telegram import Bot, Update
 from telegram.error import NetworkError
-from telegram.ext import Application, ContextTypes, PicklePersistence
+from telegram.ext import Application, ContextTypes, ConversationHandler, PicklePersistence
 
 from militarylaw_bot.bot import command_stats, handlers, texts
 from militarylaw_bot.bot.commands import register_commands
-from militarylaw_bot.bot.global_session import bind_chat_data
+from militarylaw_bot.bot.global_session import bind_chat_data, expire_inactive_sessions
 from militarylaw_bot.bot.middleware import UserTrackingHandler
+from militarylaw_bot.bot.unified_conversation import end_conversations
 from militarylaw_bot.bot.unified_keyboards import result_actions
 from militarylaw_bot.bot.utils import get_data_path
 from militarylaw_bot.config import Settings, load_settings
@@ -47,11 +49,18 @@ async def handle_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 class SafePicklePersistence(PicklePersistence):
-    """PicklePersistence that starts afresh instead of crashing on a file it can't read.
+    """PicklePersistence with a private file, which starts afresh if it can't read the file.
+
+    Only the owner may read the file: it holds users' answers next to their chat IDs.
 
     A state file written by another version of the bot (with classes that no longer exist)
     would otherwise stop the bot from starting. The file is kept next to it for inspection.
     """
+
+    def _dump_singlefile(self) -> None:
+        self.filepath.touch(mode=0o600)
+        self.filepath.chmod(0o600)  # a file that existed before keeps its old mode otherwise
+        super()._dump_singlefile()
 
     def _load_singlefile(self) -> None:
         try:
@@ -60,12 +69,50 @@ class SafePicklePersistence(PicklePersistence):
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             aside = self.filepath.with_name(f"{self.filepath.name}.unreadable-{stamp}")
             self.filepath.rename(aside)
+            aside.chmod(0o600)
             logger.warning(
                 "Could not read conversation state, starting with an empty one. "
                 f"The old file was moved to {aside}",
                 exc_info=True,
             )
             super()._load_singlefile()
+
+
+CLEANUP_INTERVAL_SECONDS = 60 * 60
+
+
+def delete_inactive_answers(application: Application, conversation: ConversationHandler) -> None:
+    """Delete the answers of users who have been away too long, also from the state file."""
+    chat_ids = expire_inactive_sessions()
+    if chat_ids:
+        end_conversations(conversation, chat_ids)
+        # The persistence only saves chats with new messages unless told otherwise
+        application.mark_data_for_update_persistence(chat_ids=chat_ids)
+        logger.info(f"Deleted the answers of {len(chat_ids)} inactive users")
+
+
+def _schedule_cleanup(application: Application, conversation: ConversationHandler) -> None:
+    """Run delete_inactive_answers on start and then every hour while the bot runs."""
+    async def clean_up_regularly() -> None:
+        while True:
+            try:
+                delete_inactive_answers(application, conversation)
+            except Exception:
+                logger.exception("Could not delete inactive answers; will try again")
+            await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
+
+    task: asyncio.Task | None = None
+
+    async def start(_: Application) -> None:
+        nonlocal task
+        task = asyncio.create_task(clean_up_regularly())
+
+    async def stop(_: Application) -> None:
+        if task:
+            task.cancel()
+
+    application.post_init = start
+    application.post_stop = stop
 
 
 def build_application(
@@ -106,7 +153,8 @@ def build_application(
 
     # Register all commands and handlers
     logger.info("About to register commands...")
-    register_commands(application)
+    conversation = register_commands(application)
+    _schedule_cleanup(application, conversation)
     application.add_error_handler(handle_error)
     logger.info("✅ Commands registered")
 

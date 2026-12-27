@@ -417,10 +417,37 @@ def _command_of(state) -> str | None:
     return command if command in TRACKED_COMMANDS else None
 
 
+async def _tell_session_expired(update: Update) -> str:
+    """Tell a user who was away too long that their answers are deleted, and show the menu."""
+    await update.message.reply_text(
+        texts.SESSION_EXPIRED,
+        reply_markup=build_main_menu_keyboard(),
+        parse_mode="HTML",
+    )
+    return "menu"
+
+
+def end_conversations(conversation: ConversationHandler, chat_ids: set[int]) -> None:
+    """Forget which question these chats were on (its name tells the topic).
+
+    python-telegram-bot has no public way to do this without an update from the user.
+    """
+    for key in [key for key in conversation._conversations if key[0] in chat_ids]:
+        conversation._update_state(ConversationHandler.END, key)
+
+
 def _track_progress(state: str | None, callback):
-    """Record back presses and completions (moving onto a result screen) around a callback."""
+    """Wrap a callback: check for inactivity, record back presses and completions.
+
+    A completion is moving onto a result screen.
+    """
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
         chat_id = update.effective_chat.id
+        had_expired = get_session(chat_id).touch()
+        # Commands and old inline buttons start afresh anyway, so they just work
+        if had_expired and update.message and not update.message.text.startswith("/"):
+            return await _tell_session_expired(update)
+
         command = _command_of(state)
         if command and update.message and (update.message.text or "").strip() == "← Назад":
             track_stats(chat_id, command, "back_button", step=state)
