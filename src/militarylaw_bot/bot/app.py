@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
+from pathlib import Path
 
-from telegram import Update
+from telegram import Bot, Update
 from telegram.error import NetworkError
 from telegram.ext import Application, ContextTypes, PicklePersistence
 
 from militarylaw_bot.bot import command_stats, handlers, texts
 from militarylaw_bot.bot.commands import register_commands
+from militarylaw_bot.bot.global_session import bind_chat_data
 from militarylaw_bot.bot.middleware import UserTrackingHandler
 from militarylaw_bot.bot.unified_keyboards import result_actions
 from militarylaw_bot.bot.utils import get_data_path
-from militarylaw_bot.config import load_settings
+from militarylaw_bot.config import Settings, load_settings
 from militarylaw_bot.db import StatisticsTracker
+from militarylaw_bot.db.migrate_users_json import LEGACY_DATA_DIR, migrate_users_json
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -42,26 +46,59 @@ async def handle_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> No
             logger.exception("Could not send the error message to the user")
 
 
-def build_application() -> Application:
-    logger.info("Building application...")
-    settings = load_settings()
-    persistence = PicklePersistence(filepath=settings.persistence_path)
+class SafePicklePersistence(PicklePersistence):
+    """PicklePersistence that starts afresh instead of crashing on a file it can't read.
 
-    application = (
-        Application.builder()
-        .token(settings.bot_token)
-        .persistence(persistence)
-        .concurrent_updates(True)
-        .build()
-    )
+    A state file written by another version of the bot (with classes that no longer exist)
+    would otherwise stop the bot from starting. The file is kept next to it for inspection.
+    """
+
+    def _load_singlefile(self) -> None:
+        try:
+            super()._load_singlefile()
+        except TypeError:
+            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+            aside = self.filepath.with_name(f"{self.filepath.name}.unreadable-{stamp}")
+            self.filepath.rename(aside)
+            logger.warning(
+                "Could not read conversation state, starting with an empty one. "
+                f"The old file was moved to {aside}",
+                exc_info=True,
+            )
+            super()._load_singlefile()
+
+
+def build_application(
+    settings: Settings | None = None,
+    *,
+    stats_db_path: str | Path | None = None,
+    legacy_data_dir: Path = LEGACY_DATA_DIR,
+    bot: Bot | None = None,
+) -> Application:
+    """Build the bot. The keyword arguments let tests run it offline in a temporary folder."""
+    logger.info("Building application...")
+    settings = settings or load_settings()
+    persistence = SafePicklePersistence(filepath=settings.persistence_path)
+
+    builder = Application.builder().persistence(persistence).concurrent_updates(True)
+    builder = builder.bot(bot) if bot else builder.token(settings.bot_token)
+    application = builder.build()
+    # Sessions are stored in chat_data, which the persistence saves across restarts
+    bind_chat_data(application.chat_data)
     logger.info("✅ Application instance created")
 
     # Initialize statistics tracker (user IDs stored as HMAC hashes)
-    stats_db_path = str(get_data_path("statistics.db"))
+    stats_db_path = Path(stats_db_path or get_data_path("statistics.db"))
     stats_tracker = StatisticsTracker(db_path=stats_db_path, secret_key=settings.stats_secret_key)
     handlers.set_stats_tracker(stats_tracker)
     command_stats.set_stats_tracker(stats_tracker)
     logger.info(f"✅ Statistics tracker initialized: {stats_db_path}")
+
+    # Users of the previous version, from its users.json (does nothing once done)
+    try:
+        logger.info(migrate_users_json(stats_tracker, stats_db_path.parent, legacy_data_dir))
+    except Exception:
+        logger.exception("Could not migrate users.json; will try again on the next start")
 
     # Add tracking handler first (group -1 runs before all others)
     application.add_handler(UserTrackingHandler(stats_tracker), group=-1)
@@ -77,8 +114,8 @@ def build_application() -> Application:
 
 
 def main() -> None:
-    application = build_application()
     settings = load_settings()
+    application = build_application(settings)
 
     if settings.webhook_url:
         logger.info("Bot starting (webhook mode)...")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -53,18 +55,23 @@ class GlobalSession:
         self.history.clear()
 
 
-# Global storage for active sessions
-_active_sessions: dict[int, GlobalSession] = {}
+# Sessions live in the per-chat data of the Application, so PicklePersistence saves them and a
+# restart or deploy doesn't drop users back to the menu. Until bind_chat_data() is called (in
+# tests, for example) they are kept in a plain dict.
+_chat_data: Mapping[int, MutableMapping] = defaultdict(dict)
+
+
+def bind_chat_data(chat_data: Mapping[int, MutableMapping]) -> None:
+    """Store sessions in this mapping of chat ID to chat data (Application.chat_data)."""
+    global _chat_data
+    _chat_data = chat_data
 
 
 def get_session(chat_id: int) -> GlobalSession:
     """Get or create session for chat."""
-    if chat_id not in _active_sessions:
-        _active_sessions[chat_id] = GlobalSession()
-    return _active_sessions[chat_id]
+    data = _chat_data[chat_id]
+    session = data.get("session")
+    if not isinstance(session, GlobalSession):
+        session = data["session"] = GlobalSession()
+    return session
 
-
-def reset_session(chat_id: int) -> None:
-    """Reset session to initial state."""
-    if chat_id in _active_sessions:
-        _active_sessions[chat_id].reset_to_menu()

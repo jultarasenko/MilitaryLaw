@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import logging
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -31,11 +33,24 @@ class StatisticsTracker:
         self._key = secret_key.encode()
         self._init_db()
 
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """A connection that commits on success, rolls back on error and is always closed.
+
+        (sqlite3's own context manager commits but leaves the connection open.)
+        """
+        conn = sqlite3.connect(self.db_path, timeout=2)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _hash_user_id(self, user_id: int) -> str:
         return hmac.new(self._key, str(user_id).encode(), hashlib.sha256).hexdigest()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             # first_seen/last_seen are NULL for users imported from the legacy users.json
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS users (
@@ -72,7 +87,7 @@ class StatisticsTracker:
     def track_user(self, user_id: int) -> None:
         """Record that a user interacted with the bot in any way."""
         now = datetime.now(UTC).isoformat()
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 "INSERT INTO users (user_hash, first_seen, last_seen) VALUES (?, ?, ?) "
                 "ON CONFLICT(user_hash) DO UPDATE SET last_seen = excluded.last_seen",
@@ -82,7 +97,7 @@ class StatisticsTracker:
 
     def import_users(self, user_ids: set[int]) -> int:
         """Add users with unknown activity dates; returns how many were new."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cursor = conn.executemany(
                 "INSERT OR IGNORE INTO users (user_hash) VALUES (?)",
                 [(self._hash_user_id(uid),) for uid in user_ids],
@@ -101,7 +116,7 @@ class StatisticsTracker:
         self, user_id: int, command: str, action: str, step: str | None = None
     ) -> None:
         """Record one event: "started", "back_button" (with step) or "completion"."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 "INSERT INTO stat_events (user_hash, command, action, created_at, step) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -112,7 +127,7 @@ class StatisticsTracker:
     # --- reporting ---
 
     def _scalar(self, query: str, params: tuple = ()) -> int:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             row = conn.execute(query, params).fetchone()
         return (row[0] or 0) if row else 0
 
@@ -138,7 +153,7 @@ class StatisticsTracker:
     def get_commands_per_user(self, action: str) -> dict[int, int]:
         """How many users did action ("started"/"completion") in exactly N different commands."""
         placeholders = ", ".join("?" for _ in TRACKED_COMMANDS)
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             rows = conn.execute(
                 "SELECT n, COUNT(*) FROM ("
                 "  SELECT COUNT(DISTINCT command) AS n FROM stat_events"
@@ -150,7 +165,7 @@ class StatisticsTracker:
         return {n: counts.get(n, 0) for n in range(1, len(TRACKED_COMMANDS) + 1)}
 
     def get_command_summary(self, command: str) -> dict:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             started, back_users, back_clicks = conn.execute(
                 "SELECT COUNT(DISTINCT CASE WHEN action = 'started' THEN user_hash END), "
                 "COUNT(DISTINCT CASE WHEN action = 'back_button' THEN user_hash END), "

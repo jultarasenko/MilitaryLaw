@@ -10,4 +10,6 @@ algorithm/
 data/users.json
 data/statistics.db
 *.pickle
+*.pickle.unreadable-*
+data/users_json_migrated
 example/

@@ -441,7 +441,8 @@ def build_unified_conversation() -> ConversationHandler:
     """Build unified single-tree conversation for all commands."""
     conversation = ConversationHandler(
         name="unified_conversation",
-        persistent=False,
+        # The state survives restarts together with the session (both in the pickle file)
+        persistent=True,
         entry_points=[
             CommandHandler("start", _start_handler),
             CommandHandler("prydatnist", start_prydatnist),
