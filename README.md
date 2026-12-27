@@ -26,7 +26,9 @@ The main menu has three topics:
   plan that shows only the texts for these answers.
 
 Every final result has a button for booking an individual consultation.
-Admins can see usage statistics with `/stats`.
+`/vidstrochka` and `/prydatnist` open a topic directly; admins can see usage
+statistics with `/stats`. If the bot restarts in the middle of a topic, the user
+carries on from the same question.
 
 ## Tech stack
 
@@ -78,8 +80,13 @@ data/
 │   ├── military_medicine.db                       # built from them, read by the bot
 │   └── tables/                                    # images of tables shown with some points
 ├── statistics.db        # usage statistics (not in git)
-└── bot_state.pickle     # conversation state, survives restarts (not in git)
+├── bot_state.pickle     # conversation state, survives restarts (not in git)
+└── users_json_migrated  # written once the previous version's users are imported (not in git)
 ```
+
+If `bot_state.pickle` can't be read (for example, it was written by an older
+version), the bot moves it aside as `bot_state.pickle.unreadable-<time>` and
+starts with an empty state instead of crashing.
 
 To update the ВЛК data, edit the Додатки and rebuild the database:
 
@@ -122,11 +129,18 @@ docker compose up -d --build
 ```
 
 `./data` is mounted into the container, so the databases and conversation state
-survive a restart.
+survive a restart. `rebuild.sh` does the same with a build without cache; it
+touches only this project.
 
-Don't use `rebuild.sh` on a machine that runs other Docker projects: it runs
-`docker system prune -af --volumes`, which deletes the images and volumes of
-every project, not only this one.
+The previous version kept its data in the Docker volume `bot-data`, which
+`docker-compose.yml` mounts read-only at `/app/legacy-data`. On start the bot
+imports the users from its `users.json` into `statistics.db` (once; the log says
+`Migrated N users ...`). After that the volume and its two lines in
+`docker-compose.yml` can be removed. To run the import by hand:
+
+```bash
+docker compose exec bot python -m militarylaw_bot.db.migrate_users_json
+```
 
 ## Deploy
 
@@ -149,7 +163,9 @@ ruff check .    # lint
 - `test_szch_flow.py` — runs every path of the СЗЧ questions through the real handlers with a
   fake Telegram: valid messages, step numbering, the plan header, the "why the bot asks"
   lead-in, and that only the texts for the user's formation and date are shown.
+- `test_bot_app.py` — the whole bot (`build_application`) with a fake Telegram: back
+  navigation, `/vidstrochka`, edited messages, inline buttons from old versions, number
+  input, a restart in the middle of a topic, an unreadable state file, failing statistics
+  writes, the import of the previous version's users, and the Docker files.
 - `tg_html.py` — the check that a message would be accepted by Telegram (supported tags,
   balanced, escaped, under 4096 characters).
-
-Back navigation has no automated tests yet.
