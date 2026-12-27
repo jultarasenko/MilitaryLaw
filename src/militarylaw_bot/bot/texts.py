@@ -22,9 +22,7 @@ INVALID_NUMBER = (
     f"{TYPE_NUMBER}"
 )
 # Pop-up for inline buttons from earlier versions of the bot (Telegram allows 200 characters)
-OUTDATED_BUTTON = (
-    "Ця кнопка застаріла. Скористайтеся кнопками меню внизу екрана або надішліть /start."
-)
+OUTDATED_BUTTON = "Бот оновлено. Оберіть тему в новому меню 👇"
 SOMETHING_WENT_WRONG = (
     "⚠️ <b>Щось пішло не так.</b>\n\n"
     "👇 Натисніть «← Назад», щоб повторити попередній крок, або «↑ Меню», щоб почати спочатку."

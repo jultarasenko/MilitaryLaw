@@ -6,6 +6,7 @@ import logging
 
 from telegram import Update
 from telegram.constants import ChatAction
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from militarylaw_bot.bot import texts
@@ -34,13 +35,29 @@ def track_stats(user_id: int, command: str, action: str, step: str | None = None
         logger.exception(f"Could not record statistics: {command} {action}")
 
 
-async def handle_outdated_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Answer taps on inline buttons left in chats by earlier versions of the bot.
+async def show_menu_for_outdated_button(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """Show the main menu after a tap on an inline button left by an earlier version of the bot.
 
     The bot has no inline buttons with callbacks any more (the consultation button is a link),
     so every callback query comes from an old message.
     """
-    await update.callback_query.answer(texts.OUTDATED_BUTTON, show_alert=True)
+    try:
+        await update.callback_query.answer(texts.OUTDATED_BUTTON)
+    except TelegramError as error:
+        # For example, the tap was made while the bot was down and is too old to answer
+        logger.warning(f"Could not answer an outdated button: {error}")
+
+    chat_id = update.effective_chat.id
+    get_session(chat_id).reset_to_menu()
+    # Not a reply through the old message: Telegram may no longer give access to it
+    await context.bot.send_message(
+        chat_id,
+        texts.WELCOME,
+        reply_markup=build_main_menu_keyboard(),
+        parse_mode="HTML",
+    )
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

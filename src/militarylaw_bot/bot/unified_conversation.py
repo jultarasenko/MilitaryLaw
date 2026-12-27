@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+import warnings
+
 from telegram import Update
 from telegram.constants import ChatAction
 from telegram.ext import (
+    CallbackQueryHandler,
     CommandHandler,
     ConversationHandler,
     MessageHandler,
     ContextTypes,
     filters,
 )
+from telegram.warnings import PTBUserWarning
 
 logger = logging.getLogger(__name__)
 
@@ -371,6 +375,12 @@ async def _start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     return "menu"
 
 
+async def _outdated_button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    """Handle an inline button from an earlier version - show the menu, whatever the step."""
+    await handlers.show_menu_for_outdated_button(update, context)
+    return "menu"
+
+
 async def _menu_wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     """Wrapper for menu state handler."""
     nav = await _check_navigation_and_dispatch(update, context)
@@ -425,17 +435,22 @@ def _track_progress(state: str | None, callback):
 
 
 def _start_handlers() -> list:
-    """Commands that start a topic from anywhere, and any text when there is no conversation."""
+    """What works from anywhere: commands, old inline buttons, and text outside a conversation."""
     return [
         CommandHandler("start", _start_handler, filters=_NEW_MESSAGE),
         CommandHandler("vidstrochka", start_vidstrochka, filters=_NEW_MESSAGE),
         CommandHandler("prydatnist", start_prydatnist, filters=_NEW_MESSAGE),
+        CallbackQueryHandler(_outdated_button_handler),
         MessageHandler(_TEXT_INPUT, _enter_menu),
     ]
 
 
 def build_unified_conversation() -> ConversationHandler:
     """Build unified single-tree conversation for all commands."""
+    # Old inline buttons are handled the same in every message, so per_message isn't needed
+    warnings.filterwarnings(
+        "ignore", message=".*CallbackQueryHandler.*", category=PTBUserWarning
+    )
     conversation = ConversationHandler(
         name="unified_conversation",
         # The state survives restarts together with the session (both in the pickle file)

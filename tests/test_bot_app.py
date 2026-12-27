@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 from telegram import InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
+from telegram.error import BadRequest
 from telegram.ext import ExtBot
 
 from militarylaw_bot.bot import handlers, texts
@@ -228,14 +229,43 @@ def test_text_before_start_opens_the_menu(folder):
 # --- Old inline buttons and edited messages ---
 
 
+def _assert_menu_shown(requests) -> None:
+    assert [endpoint for endpoint, _ in requests] == ["answerCallbackQuery", "sendMessage"]
+    assert requests[0][1]["text"] == texts.OUTDATED_BUTTON
+    message = requests[1][1]
+    assert message["text"] == texts.WELCOME
+    assert isinstance(message["reply_markup"], ReplyKeyboardMarkup)
+
+
 @pytest.mark.parametrize("data", ["go_back", "gate_2022_before", "contract_768", "pryd_article_5"])
-def test_old_inline_buttons_get_a_pop_up(folder, data):
+def test_old_inline_buttons_show_the_menu(folder, data):
     async def scenario(chat):
-        requests = await chat.tap_inline(data)
-        assert [endpoint for endpoint, _ in requests] == ["answerCallbackQuery"]
-        answer = requests[0][1]
-        assert answer["text"] == texts.OUTDATED_BUTTON
-        assert answer["show_alert"] is True
+        _assert_menu_shown(await chat.tap_inline(data))
+        assert await chat.send(VIDSTROCHKA_BUTTON) == [texts.ASK_GATE_2022]
+
+    talk(folder, scenario)
+
+
+def test_old_inline_button_in_the_middle_of_a_topic_leads_to_the_menu(folder):
+    async def scenario(chat):
+        await chat.send("/start", *TO_COMBAT_PERIODS)
+        _assert_menu_shown(await chat.tap_inline("go_back"))
+        # The menu is what the bot listens to now, not the number question
+        assert await chat.send(VIDSTROCHKA_BUTTON) == [texts.ASK_GATE_2022]
+        assert await chat.send("← Назад") == [texts.WELCOME]
+
+    talk(folder, scenario)
+
+
+def test_menu_is_shown_when_the_tap_is_too_old_to_answer(folder, monkeypatch):
+    async def too_old(*args, **kwargs):
+        raise BadRequest("Query is too old and response timeout expired or query id is invalid")
+
+    monkeypatch.setattr(FakeBot, "answer_callback_query", too_old)
+
+    async def scenario(chat):
+        requests = await chat.tap_inline("go_back")
+        assert [data["text"] for _, data in requests] == [texts.WELCOME]
 
     talk(folder, scenario)
 
