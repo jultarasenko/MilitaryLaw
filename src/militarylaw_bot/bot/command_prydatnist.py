@@ -709,8 +709,3 @@ async def handle_prydatnist_step(update: Update, context: ContextTypes.DEFAULT_T
     return await _INPUT_HANDLERS[session.step](update, context, session, text)
 
 
-async def handle_legacy_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Answer taps on inline buttons left in chats by the old prydatnist version."""
-    await update.callback_query.answer(
-        "Ця кнопка застаріла. Відкрийте «ВЛК» з меню.", show_alert=True
-    )

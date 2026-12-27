@@ -135,11 +135,14 @@ def test_wrong_answer_repeats_the_question():
     assert run([szch.ERDR_KNOWN, "щось інше", szch.FIRST_TIME]).step == "szch_self_placement"
 
 
-def test_text_on_the_result_screen_is_ignored():
+def test_text_on_the_result_screen_asks_for_a_button():
     path = PATHS[0]
-    again = run([*path.answers, "ще щось"])
+    again = run([*path.answers, "дякую"])
     assert again.step == szch.RESULT_STEP
-    assert len(again.sent) == len(path.sent)
+    assert len(again.sent) == len(path.sent) + 1
+    reply = again.sent[-1]
+    assert reply["text"].startswith(texts.INVALID_CHOICE)
+    assert isinstance(reply["markup"], ReplyKeyboardMarkup)
 
 
 # --- Every message ---

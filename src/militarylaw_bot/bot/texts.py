@@ -21,6 +21,10 @@ INVALID_NUMBER = (
     "❌ <b>Потрібно написати число цифрами</b>, наприклад: 0, 1 або 2.\n\n"
     f"{TYPE_NUMBER}"
 )
+# Pop-up for inline buttons from earlier versions of the bot (Telegram allows 200 characters)
+OUTDATED_BUTTON = (
+    "Ця кнопка застаріла. Скористайтеся кнопками меню внизу екрана або надішліть /start."
+)
 SOMETHING_WENT_WRONG = (
     "⚠️ <b>Щось пішло не так.</b>\n\n"
     "👇 Натисніть «← Назад», щоб повторити попередній крок, або «↑ Меню», щоб почати спочатку."

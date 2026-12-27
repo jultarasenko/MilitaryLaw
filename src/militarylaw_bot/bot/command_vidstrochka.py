@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import logging
+from html import escape
+
 from telegram import Update
 from telegram.constants import ChatAction
 from telegram.ext import ContextTypes
 
 from militarylaw_bot.bot import texts
 from militarylaw_bot.bot.global_session import CommandType, get_session
+from militarylaw_bot.bot.handlers import track_stats
+from militarylaw_bot.domain.quantities import QuantityParseError, parse_count
 from militarylaw_bot.bot.unified_keyboards import (
     vidstrochka_gate_2022,
     vidstrochka_contract_status,
@@ -33,10 +37,72 @@ async def _invalid_choice(update: Update, keyboard) -> None:
     await update.message.reply_text(texts.INVALID_CHOICE, reply_markup=keyboard, parse_mode="HTML")
 
 
-async def _invalid_number(update: Update) -> None:
+async def _invalid_number(update: Update, reason: str | None = None) -> None:
+    text = f"❌ <b>{escape(reason)}</b>\n\n{texts.TYPE_NUMBER}" if reason else texts.INVALID_NUMBER
+    await update.message.reply_text(text, reply_markup=text_input_keyboard(), parse_mode="HTML")
+
+
+async def _read_count(update: Update) -> int | None:
+    """The whole number the user typed, or None after explaining what is wrong with it."""
+    text = update.message.text.strip()
+    if not text.isdecimal():
+        # Words, signs and fractions: ask for digits
+        await _invalid_number(update)
+        return None
+    try:
+        return parse_count(text)
+    except QuantityParseError as exc:
+        # Digits, but not a usable count (too big, or digits int() can't read, like "²")
+        await _invalid_number(update, str(exc))
+        return None
+
+
+async def start_vidstrochka(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    """Start Відстрочка from the main menu or with /vidstrochka."""
+    chat_id = update.effective_chat.id
+    session = get_session(chat_id)
+    # /vidstrochka can come in the middle of another topic: going back leads to the menu
+    session.reset_to_menu()
+    session.push_history()
+    session.current_command = CommandType.VIDSTROCHKA
+    session.step = "vidstrochka_gate_2022"
+    track_stats(chat_id, "vidstrochka", "started")
+
+    await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
     await update.message.reply_text(
-        texts.INVALID_NUMBER, reply_markup=text_input_keyboard(), parse_mode="HTML"
+        texts.ASK_GATE_2022,
+        reply_markup=vidstrochka_gate_2022(),
+        parse_mode="HTML",
     )
+    return "vidstrochka_gate_2022"
+
+
+def _contract_result_text(answers: dict) -> str | None:
+    """Text of a result screen that offers "📋 Обрати контракт", if these answers lead to one."""
+    if answers.get("gate_2022") == "before":
+        return texts.NO_2022_CONTRACT
+    if answers.get("gate_2022") == "planning":
+        return texts.PLANNING_CONTRACT_DISCLAIMER
+    if (
+        answers.get("contract_status") == "special_period"
+        or answers.get("contract_extension") == "yes"
+    ):
+        return texts.SPECIAL_PERIOD_CONTRACT
+    return None
+
+
+async def render_contract_result(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, session
+) -> str | None:
+    """Show again the result screen the user left with "📋 Обрати контракт" (on "← Назад")."""
+    text = _contract_result_text(session.answers)
+    if text is None:
+        return None
+    await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+    await update.message.reply_text(
+        text, reply_markup=result_actions_with_contract(), parse_mode="HTML"
+    )
+    return "vidstrochka_result"
 
 
 async def _send_deferral_result(update: Update, context: ContextTypes.DEFAULT_TYPE, session, result_text: str) -> str:
@@ -465,13 +531,11 @@ async def handle_vidstrochka_combat_periods(update: Update, context: ContextType
     """Handle combat periods count answer."""
     chat_id = update.effective_chat.id
     session = get_session(chat_id)
-    text = update.message.text.strip()
-
-    if not text.isdigit() or int(text) < 0:
-        await _invalid_number(update)
+    count = await _read_count(update)
+    if count is None:
         return "vidstrochka_combat_periods"
 
-    session.answers["combat_periods"] = int(text)
+    session.answers["combat_periods"] = count
     session.push_history()
 
     # Determine next question based on contract term
@@ -526,13 +590,11 @@ async def handle_vidstrochka_service_since_2022(update: Update, context: Context
     """Handle service years after 24.02.2022 answer."""
     chat_id = update.effective_chat.id
     session = get_session(chat_id)
-    text = update.message.text.strip()
-
-    if not text.isdigit() or int(text) < 0:
-        await _invalid_number(update)
+    count = await _read_count(update)
+    if count is None:
         return "vidstrochka_service_since_2022"
 
-    session.answers["service_since_2022"] = int(text)
+    session.answers["service_since_2022"] = count
     session.push_history()
 
     # After service_since_2022, only 10 месяцев needs it
@@ -551,13 +613,11 @@ async def handle_vidstrochka_service_before_2022(update: Update, context: Contex
     """Handle service years before 24.02.2022 answer."""
     chat_id = update.effective_chat.id
     session = get_session(chat_id)
-    text = update.message.text.strip()
-
-    if not text.isdigit() or int(text) < 0:
-        await _invalid_number(update)
+    count = await _read_count(update)
+    if count is None:
         return "vidstrochka_service_before_2022"
 
-    session.answers["service_before_2022"] = int(text)
+    session.answers["service_before_2022"] = count
     session.push_history()
 
     # Calculate deferral period for KMU 768
@@ -572,13 +632,13 @@ async def handle_vidstrochka_result(update: Update, context: ContextTypes.DEFAUL
     text = update.message.text.strip() if update.message else None
 
     if text == "📋 Обрати контракт":
-        # Save planning mode status before clearing answers
+        # History keeps this result with its answers, so "← Назад" shows it again
+        session.push_history()
+        # Start over with contract selection, keeping only the planning mode status
         gate_2022_status = session.answers.get("gate_2022")
-        # Clear previous answers and start over with contract selection
         session.answers.clear()
         if gate_2022_status:
             session.answers["gate_2022"] = gate_2022_status
-        session.push_history()
         session.step = "vidstrochka_contract_type"
         await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
         await update.message.reply_text(

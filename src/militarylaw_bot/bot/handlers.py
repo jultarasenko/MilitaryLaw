@@ -25,10 +25,22 @@ def set_stats_tracker(stats_tracker: StatisticsTracker) -> None:
 
 
 def track_stats(user_id: int, command: str, action: str, step: str | None = None) -> None:
-    """Track user statistics."""
+    """Track user statistics. A failed write is only logged: the user still gets their answer."""
     if _stats_tracker is None:
         return
-    _stats_tracker.track_action(user_id, command, action, step)
+    try:
+        _stats_tracker.track_action(user_id, command, action, step)
+    except Exception:
+        logger.exception(f"Could not record statistics: {command} {action}")
+
+
+async def handle_outdated_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Answer taps on inline buttons left in chats by earlier versions of the bot.
+
+    The bot has no inline buttons with callbacks any more (the consultation button is a link),
+    so every callback query comes from an old message.
+    """
+    await update.callback_query.answer(texts.OUTDATED_BUTTON, show_alert=True)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

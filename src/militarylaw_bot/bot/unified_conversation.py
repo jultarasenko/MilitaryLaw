@@ -25,9 +25,10 @@ from militarylaw_bot.bot.unified_keyboards import (
     VIDSTROCHKA_BUTTON,
     VIDSTROCHKA_LEGACY_BUTTONS,
     build_main_menu_keyboard,
-    vidstrochka_gate_2022,
 )
 from militarylaw_bot.bot.command_vidstrochka import (
+    render_contract_result,
+    start_vidstrochka,
     handle_vidstrochka_gate_2022,
     handle_vidstrochka_contract_status,
     handle_vidstrochka_contract_extension,
@@ -53,30 +54,19 @@ from militarylaw_bot.bot.command_prydatnist import (
     start_prydatnist,
 )
 
-_TEXT_INPUT = filters.TEXT & ~filters.COMMAND
+# Only new messages: an edited message has no update.message, and an answer the bot has
+# already acted on can't be taken back by editing it
+_NEW_MESSAGE = filters.UpdateType.MESSAGE
+_TEXT_INPUT = _NEW_MESSAGE & filters.TEXT & ~filters.COMMAND
 
 
 async def handle_menu_selection(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     """Handle main menu selection - route to appropriate command."""
     # Logs never contain chat IDs or message texts: in ВЛК the texts are diagnoses
-    chat_id = update.effective_chat.id
-    session = get_session(chat_id)
     text = update.message.text.strip() if update.message else None
 
     if text == VIDSTROCHKA_BUTTON or text in VIDSTROCHKA_LEGACY_BUTTONS:
-        session.answers.clear()
-        session.push_history()
-        session.current_command = CommandType.VIDSTROCHKA
-        session.step = "vidstrochka_gate_2022"
-        track_stats(chat_id, "vidstrochka", "started")
-
-        await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
-        await update.message.reply_text(
-            texts.ASK_GATE_2022,
-            reply_markup=vidstrochka_gate_2022(),
-            parse_mode="HTML",
-        )
-        return "vidstrochka_gate_2022"
+        return await start_vidstrochka(update, context)
 
     elif text == "СЗЧ":
         return await start_szch(update, context)
@@ -118,8 +108,9 @@ async def _universal_back_handler(
             elif command == CommandType.PRYDATNIST:
                 return await render_prydatnist_step(update, context, session)
 
+        # Nothing to go back to (the main menu, or a session lost on restart): show the menu
         logger.debug(f"No history to go back to from step {session.step}")
-        return session.step
+        return await _reset_to_menu(update, context)
 
     if text == "↑ Меню":
         return await _reset_to_menu(update, context)
@@ -140,7 +131,6 @@ async def _dispatch_vidstrochka(
         vidstrochka_age_at_signing,
         vidstrochka_contract_term,
         text_input_keyboard,
-        result_actions,
     )
 
     chat_id = update.effective_chat.id
@@ -216,14 +206,11 @@ async def _dispatch_vidstrochka(
             parse_mode="HTML",
         )
     elif step == "vidstrochka_result":
-        # Result is a leaf node - we shouldn't return to it via back
-        # Instead, show the last question again
-        prev_step = session.get_previous_step()
-        if prev_step and prev_step != "vidstrochka_result":
-            session.step = prev_step
-            return await _dispatch_vidstrochka(update, context, session)
-        # Fallback - shouldn't happen
-        return "vidstrochka_result"
+        # Only "📋 Обрати контракт" puts a result into history: show that result again
+        state = await render_contract_result(update, context, session)
+        if state is None:
+            return await _reset_to_menu(update, context)
+        return state
 
     return step
 
@@ -437,17 +424,23 @@ def _track_progress(state: str | None, callback):
     return wrapper
 
 
+def _start_handlers() -> list:
+    """Commands that start a topic from anywhere, and any text when there is no conversation."""
+    return [
+        CommandHandler("start", _start_handler, filters=_NEW_MESSAGE),
+        CommandHandler("vidstrochka", start_vidstrochka, filters=_NEW_MESSAGE),
+        CommandHandler("prydatnist", start_prydatnist, filters=_NEW_MESSAGE),
+        MessageHandler(_TEXT_INPUT, _enter_menu),
+    ]
+
+
 def build_unified_conversation() -> ConversationHandler:
     """Build unified single-tree conversation for all commands."""
     conversation = ConversationHandler(
         name="unified_conversation",
         # The state survives restarts together with the session (both in the pickle file)
         persistent=True,
-        entry_points=[
-            CommandHandler("start", _start_handler),
-            CommandHandler("prydatnist", start_prydatnist),
-            MessageHandler(filters.TEXT & ~filters.COMMAND, _enter_menu),
-        ],
+        entry_points=_start_handlers(),
         states={
             # Main menu (initial state after /start)
             "menu": [
@@ -479,11 +472,7 @@ def build_unified_conversation() -> ConversationHandler:
                 for state in PRYDATNIST_STATES
             },
         },
-        fallbacks=[
-            CommandHandler("start", _start_handler),
-            CommandHandler("prydatnist", start_prydatnist),
-            MessageHandler(filters.TEXT & ~filters.COMMAND, _enter_menu),
-        ],
+        fallbacks=_start_handlers(),
     )
     for state, state_handlers in conversation.states.items():
         for handler in state_handlers:

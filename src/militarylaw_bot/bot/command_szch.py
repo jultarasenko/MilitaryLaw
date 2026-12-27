@@ -208,6 +208,7 @@ async def handle_szch_answer(update: Update, context: ContextTypes.DEFAULT_TYPE)
     step = session.step
     if step not in _QUESTIONS:
         # Result screen: only the navigation buttons do something
+        await _send(update, texts.INVALID_CHOICE, result_actions())
         return step
 
     text = update.message.text.strip()
