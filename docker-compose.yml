@@ -4,7 +4,10 @@ services:
     env_file:
       - .env
     volumes:
-      - bot-data:/app/data
+      - ./data:/app/data
+      # The previous version kept its data (users.json) in this volume. The bot imports the
+      # users from it on start; once the log says "Migrated ..." these lines can be removed.
+      - bot-data:/app/legacy-data:ro
     restart: unless-stopped
 
 volumes:

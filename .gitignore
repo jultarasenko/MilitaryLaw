@@ -7,5 +7,9 @@ algorithm/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-data/
+data/users.json
+data/statistics.db
 *.pickle
+*.pickle.unreadable-*
+data/users_json_migrated
+example/

@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
 from telegram import Update
 from telegram.ext import BaseHandler, ContextTypes
 
-from militarylaw_bot.db import UserDatabase
+from militarylaw_bot.db import StatisticsTracker
+
+logger = logging.getLogger(__name__)
 
 
 class UserTrackingHandler(BaseHandler):
     """Handler to track all user interactions."""
 
-    def __init__(self, user_db: UserDatabase):
+    def __init__(self, stats_tracker: StatisticsTracker):
         super().__init__(self.handle_update)
-        self.user_db = user_db
+        self.stats_tracker = stats_tracker
 
     def check_update(self, update: object) -> bool:
         """Always process every update."""
@@ -34,6 +39,11 @@ class UserTrackingHandler(BaseHandler):
         elif update.callback_query and update.callback_query.message:
             chat_id = update.callback_query.message.chat_id
 
-        # Track all users
-        if chat_id:
-            self.user_db.track_user(chat_id)
+        if not chat_id:
+            return
+        # In a thread, so a locked or slow database doesn't hold up other chats; a failed
+        # write is only logged, so the user still gets their answer
+        try:
+            await asyncio.to_thread(self.stats_tracker.track_user, chat_id)
+        except Exception:
+            logger.exception("Could not record the user in statistics")
